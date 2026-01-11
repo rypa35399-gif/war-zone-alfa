@@ -1,0 +1,166 @@
+html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>War Lords 2026: Ultimate Edition</title>
+    <style>
+        body { margin: 0; background: #000; font-family: 'Segoe UI', sans-serif; overflow: hidden; color: #fff; display: flex; }
+        #magician-shop { position: fixed; inset: 0; background: radial-gradient(circle, #1a1a2e, #000); z-index: 2000; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border: 5px solid #f39c12; }
+        #ui { width: 320px; background: #1a1a1a; border-right: 4px solid #f39c12; height: 100vh; padding: 10px; box-sizing: border-box; z-index: 100; overflow-y: auto; }
+        #viewport { flex-grow: 1; position: relative; }
+        .gold-ui { background: #f39c12; color: #000; padding: 10px; border-radius: 8px; font-size: 24px; font-weight: 900; text-align: center; margin-bottom: 10px; }
+        .btn { width: 100%; padding: 10px; margin: 4px 0; cursor: pointer; border: none; border-radius: 6px; font-weight: bold; color: white; transition: 0.2s; text-transform: uppercase; font-size: 11px; }
+        .btn-inf { background: #386641; } .btn-art { background: #bc4749; } .btn-tank { background: #1b4332; } .btn-plane { background: #3498db; } .btn-ship { background: #0077b6; }
+        .btn:hover { transform: scale(1.02); filter: brightness(1.2); }
+        .base-bar { position: absolute; top: 15px; padding: 8px; background: rgba(0,0,0,0.8); border: 2px solid #fff; border-radius: 10px; width: 160px; text-align: center; font-size: 14px; }
+        .shop-card { background: rgba(255,255,255,0.1); padding: 15px; border-radius: 12px; margin: 10px; cursor: pointer; border: 2px solid transparent; width: 250px; }
+        .shop-card:hover { border-color: #f39c12; }
+    </style>
+</head>
+<body>
+
+<div id="magician-shop">
+    <h1 style="color: #f39c12; font-size: 40px;">ЛАВКА МАГА 2026</h1>
+    <p>Выберите магические дары (Мана: <span id="mana-val">500</span>)</p>
+    <div style="display: flex;">
+        <div class="shop-card" onclick="applyMagic('gold', this)"><h3>💰 ЗОЛОТО</h3><p>+1000 к казне</p><b>250 МАНЫ</b></div>
+        <div class="shop-card" onclick="applyMagic('hp', this)"><h3>🛡 ЦИТАДЕЛЬ</h3><p>+1000 HP базы</p><b>250 МАНЫ</b></div>
+    </div>
+    <button class="btn" style="background:#f39c12; width: 250px; color:#000; height: 50px; font-size: 18px; margin-top: 20px;" onclick="startBattle()">ВСТУПИТЬ В БОЙ</button>
+</div>
+
+<div id="ui">
+    <div class="gold-ui">🪙 <span id="gold">250</span></div>
+    <div style="text-align:center; font-size:12px; color:#f39c12; margin-bottom:5px;">ФЛАГИ: <span id="flag-ui">0</span>/3</div>
+    <button class="btn btn-inf" onclick="spawn('inf')">Рядовой ($40)</button>
+    <button class="btn btn-inf" style="background:#6a994e" onclick="spawn('rpg')">РПГ-Боец ($60)</button>
+    <button class="btn btn-inf" style="background:#2d6a4f" onclick="spawn('cap')">★ Капитан ($80)</button>
+    <button class="btn btn-art" onclick="spawn('artillery')">Артиллерия ($120)</button>
+    <button class="btn btn-tank" onclick="spawn('tank')">Танк Т-90 ($130)</button>
+    <button class="btn btn-plane" onclick="spawn('plane')">Истребитель ($160)</button>
+    <button class="btn btn-ship" onclick="spawn('ship')">Фрегат ($180)</button>
+    <button class="btn btn-ship" style="background:#023e8a" onclick="spawn('heavy_ship')">Броненосец ($250)</button>
+    <button class="btn btn-ship" style="background:#48cae4; color:#000" onclick="spawn('boat')">Катер ($100)</button>
+</div>
+
+<div id="viewport">
+    <div class="base-bar" style="left: 20px; border-color: #3498db;">СИНИЕ: <span id="hp1">3000</span></div>
+    <div class="base-bar" style="right: 20px; border-color: #e74c3c;">КРАСНЫЕ: <span id="hp2">3000</span></div>
+    <canvas id="canvas"></canvas>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const resize = () => { canvas.width = window.innerWidth - 320; canvas.height = window.innerHeight; };
+window.onresize = resize; resize();
+
+let gold = 250, mana = 500, hp1 = 3000, hp2 = 3000, gameStarted = false;
+let units = [], flags = [], lastGold = 0, lastEnemy = 0;
+
+for(let i=0; i<3; i++) flags.push({ x: 400 + i*400, y: 380, owner: 'neutral', phase: 0 });
+
+function applyMagic(type, el) {
+    if(mana < 250) return; mana -= 250;
+    document.getElementById('mana-val').innerText = mana;
+    el.style.opacity = "0.3"; el.style.pointerEvents = "none";
+    if(type === 'gold') gold += 1000; else hp1 += 1000;
+}
+
+function startBattle() { document.getElementById('magician-shop').style.display = 'none'; gameStarted = true; }
+
+const DATA = {
+    inf:   { hp: 120, dmg: 3, speed: 1.3, type: 'land', col: '#386641', cost: 40 },
+    rpg:   { hp: 130, dmg: 8, speed: 1.1, type: 'land', col: '#4b5320', cost: 60 },
+    cap:   { hp: 450, dmg: 7, speed: 1.2, type: 'land', col: '#6a994e', cost: 80 },
+    artillery: { hp: 200, dmg: 25, speed: 0.5, type: 'land', col: '#bc4749', cost: 120 },
+    tank:  { hp: 900, dmg: 12, speed: 0.8, type: 'land', col: '#1b4332', cost: 130 },
+    plane: { hp: 350, dmg: 15, speed: 3.8, type: 'air', col: '#3498db', cost: 160 },
+    ship:  { hp: 1300, dmg: 20, speed: 0.6, type: 'sea', col: '#5d4037', cost: 180 },
+    heavy_ship: { hp: 2500, dmg: 25, speed: 0.3, type: 'sea', col: '#1a1a1a', cost: 250 },
+    boat:  { hp: 450, dmg: 10, speed: 1.8, type: 'sea', col: '#48cae4', cost: 100 }
+};
+
+function spawn(id, enemy = false) {
+    const d = DATA[id];
+    if(!enemy && gold < d.cost) return;
+    if(!enemy) gold -= d.cost;
+    let y = d.type==='air'? 100 : d.type==='sea'? canvas.height-100 : 350 + Math.random()*80;
+    units.push({ ...d, id, x: enemy ? canvas.width + 100 : -100, y, cur: d.hp, enemy });
+}
+
+function drawUnit(u) {
+    ctx.save(); ctx.translate(u.x, u.y); if(u.enemy) ctx.scale(-1, 1);
+    if(u.id === 'inf' || u.id === 'cap' || u.id === 'rpg') {
+        ctx.fillStyle = u.enemy ? '#800' : u.col; ctx.fillRect(-5, 0, 10, 15);
+        ctx.fillStyle = u.id==='cap'?'#ffd700':'#222'; ctx.beginPath(); ctx.arc(0, -2, 7, Math.PI, 0); ctx.fill();
+        ctx.fillStyle = '#ffdbac'; ctx.beginPath(); ctx.arc(0, 2, 5, 0, 7); ctx.fill();
+        ctx.fillStyle = '#000'; if(u.id==='rpg') ctx.fillRect(0, -5, 25, 6); else ctx.fillRect(4, 5, 15, 3);
+    } 
+    else if(u.id === 'artillery') {
+        ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(-10, 10, 8, 0, 7); ctx.fill(); ctx.arc(10, 10, 8, 0, 7); ctx.fill();
+        ctx.fillStyle = u.col; ctx.fillRect(-15, -5, 30, 12);
+        ctx.fillStyle = '#000'; ctx.fillRect(0, -2, 40, 8);
+    }
+    else if(u.id === 'tank') {
+        ctx.fillStyle = '#111'; ctx.fillRect(-28, -18, 56, 36);
+        ctx.fillStyle = u.enemy ? '#500' : u.col; ctx.fillRect(-25, -14, 50, 28);
+        ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(0, 0, 14, 0, 7); ctx.fill(); ctx.fillRect(12, -3, 40, 7);
+    }
+    else if(u.type === 'air') {
+        ctx.fillStyle = u.enemy ? '#900' : u.col; ctx.beginPath(); ctx.moveTo(-30, 0); ctx.lineTo(30, 0); ctx.lineTo(10, 10); ctx.fill();
+        ctx.fillRect(-5, -25, 12, 50);
+    }
+    else if(u.type === 'sea') {
+        ctx.fillStyle = u.enemy ? '#400' : u.col; 
+        if(u.id==='heavy_ship') ctx.fillRect(-60, -10, 120, 30);
+        else { ctx.beginPath(); ctx.moveTo(-50, 20); ctx.lineTo(50, 20); ctx.lineTo(40, -15); ctx.lineTo(-40, -15); ctx.fill(); }
+        if(u.id==='ship') { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(-10, -50); ctx.quadraticCurveTo(-35, -30, -10, -15); ctx.fill(); }
+        ctx.fillStyle = '#000'; ctx.fillRect(20, 0, 20, 5);
+    }
+    ctx.restore();
+    ctx.fillStyle = '#333'; ctx.fillRect(u.x-20, u.y-65, 40, 5);
+    ctx.fillStyle = u.enemy ? '#f00' : '#00f'; ctx.fillRect(u.x-20, u.y-65, 40*(u.cur/u.hp), 5);
+}
+
+function update(time) {
+    if(!gameStarted) return;
+    let fBonus = flags.filter(f => f.owner === 'blue').length;
+    if(time - lastGold > 1000) { gold += 20 + fBonus*10; lastGold = time; }
+    if(time - lastEnemy > 4000) { 
+        const keys = Object.keys(DATA);
+        spawn(keys[Math.floor(Math.random()*keys.length)], true); 
+        lastEnemy = time; 
+    }
+    ctx.fillStyle = '#001d3d'; ctx.fillRect(0,0,canvas.width,250);
+    ctx.fillStyle = '#2d6a4f'; ctx.fillRect(0,250,canvas.width,canvas.height-400);
+    ctx.fillStyle = '#0077b6'; ctx.fillRect(0,canvas.height-150,canvas.width,150);
+    flags.forEach(f => {
+        ctx.fillStyle = '#444'; ctx.fillRect(f.x, f.y-80, 5, 100);
+        ctx.fillStyle = f.owner==='blue'?'#00f':f.owner==='red'?'#f00':'#888'; ctx.fillRect(f.x+5, f.y-80, 30, 20);
+        units.forEach(u => { if(Math.abs(u.x-f.x)<40) f.owner = u.enemy?'red':'blue'; });
+    });
+    for(let i=units.length-1; i>=0; i--) {
+        let u = units[i], b = false;
+        units.forEach(o => { 
+            if(u===o || u.type!==o.type) return;
+            let dx = u.enemy ? u.x-o.x : o.x-u.x;
+            if(dx>0 && dx<70 && Math.abs(u.y-o.y)<50) { b=true; if(u.enemy!==o.enemy) o.cur -= u.dmg/12; }
+        });
+        if(!b) u.x += u.enemy ? -u.speed : u.speed;
+        if(u.x > canvas.width-30 && !u.enemy) { hp2 -= u.dmg/5; u.cur=0; }
+        if(u.x < 30 && u.enemy) { hp1 -= u.dmg/5; u.cur=0; }
+        drawUnit(u);
+        if(u.cur<=0) units.splice(i, 1);
+    }
+    document.getElementById('gold').innerText = gold;
+    document.getElementById('hp1').innerText = Math.ceil(hp1);
+    document.getElementById('hp2').innerText = Math.ceil(hp2);
+    document.getElementById('flag-ui').innerText = fBonus;
+}
+function animate(t) { update(t); requestAnimationFrame(animate); }
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
